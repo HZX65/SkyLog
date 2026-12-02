@@ -25,3 +25,12 @@
 -keepattributes Signature
 -keepattributes InnerClasses
 -keepattributes EnclosingMethod
+
+# hev-socks5-tunnel registers JNI methods by class/method name. R8 must not rename or
+# remove TProxyService or its native methods, including the unused TProxyGetStats.
+-keep class hev.htproxy.TProxyService { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+
+# Rust SO_ORIGINAL_DST JNI entry point and Kotlin wrapper.
+-keep class com.sky.log.http.NativeOriginalDst { *; }
+-keepclasseswithmembernames class com.sky.log.http.NativeOriginalDst { native <methods>; }

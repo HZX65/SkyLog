@@ -1,1 +1,1 @@
-0a9ed6bfdccc4719f63c62130cd0a47dacfdb47e30ff3cf255497572abb5e4ed  dist/SkyLog-1.6.0.apk
+961faecb0398d7766d50aa90bd0f3732acd3c9f9274a9ddd48be0c281ae47121  dist/SkyLog-1.6.1.apk

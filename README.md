@@ -4,7 +4,7 @@ SkyLog is an Android 10–17 (API 29–37) Logcat console and per-application tr
 inspector. It is designed for debugging applications on rooted, Shizuku-managed and
 unrooted devices without a desktop-side agent.
 
-- **Current version:** `1.6.0` (`versionCode 7`)
+- **Current version:** `1.6.1` (`versionCode 8`)
 - **ABIs:** `arm64-v8a`, `armeabi-v7a`
 - **License:** MIT
 - **Releases:** GitHub Releases (APK asset)
@@ -284,7 +284,7 @@ Latest result: **44 tests, 0 failures**; lint **0 errors**.
 SkyLog uses `versionName`/`versionCode` in `app/build.gradle`. A GitHub release must:
 
 1. Use a tag such as `v1.6.0`.
-2. Include `VersionCode: 7` in the release notes.
+2. Include `VersionCode: 8` in the release notes.
 3. Attach an APK asset named `SkyLog-1.6.0.apk`.
 
 The update checker compares `VersionCode` first, then semantic `versionName`. Future
