@@ -85,7 +85,7 @@ object UpdateManager {
                     .putExtra("version", info.versionName),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            builder.addAction(0, "Download", download)
+            builder.addAction(R.drawable.ic_stat_skylog, "Download", download)
         }
         try {
             manager.notify(NOTIFICATION_ID, builder.build())

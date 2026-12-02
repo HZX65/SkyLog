@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import com.sky.log.data.SettingsRepository
 
 object UpdateScheduler {
@@ -17,7 +18,7 @@ object UpdateScheduler {
         try {
             manager.setInexactRepeating(
                 AlarmManager.ELAPSED_REALTIME,
-                System.currentTimeMillis() + INTERVAL_MS,
+                SystemClock.elapsedRealtime() + INTERVAL_MS,
                 INTERVAL_MS,
                 pending(context),
             )
