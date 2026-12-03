@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 
 data class UpdateUiState(
     val checking: Boolean = false,
+    val downloading: Boolean = false,
     val info: UpdateInfo? = null,
     val checkedAt: Long = 0L,
     val error: String? = null,
@@ -530,10 +531,22 @@ class SkyLogViewModel(application: Application) : AndroidViewModel(application) 
             notify("Check for updates first.")
             return
         }
-        UpdateManager.download(getApplication(), info).onSuccess {
-            notify("Downloading SkyLog ${info.versionName}. Check the Downloads notification to install.")
-        }.onFailure {
-            notify("Download failed: ${it.message ?: it.javaClass.simpleName}")
+        if (_updateState.value.downloading) return
+        viewModelScope.launch {
+            _updateState.update { it.copy(downloading = true, error = null) }
+            UpdateManager.downloadAndInstall(getApplication(), info)
+                .onSuccess {
+                    notify("SkyLog ${info.versionName} downloaded. Follow the Android install prompt.")
+                }
+                .onFailure { error ->
+                    val message = error.message.orEmpty()
+                    if (message == "INSTALL_PERMISSION_REQUIRED") {
+                        notify("Allow SkyLog to install unknown apps, then try again.")
+                    } else {
+                        notify("Download failed: ${message.ifBlank { error.javaClass.simpleName }}")
+                    }
+                }
+            _updateState.update { it.copy(downloading = false) }
         }
     }
 

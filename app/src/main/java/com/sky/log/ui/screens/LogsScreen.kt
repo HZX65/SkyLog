@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,13 +37,18 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -105,6 +111,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogsScreen(
     viewModel: SkyLogViewModel,
@@ -118,6 +125,8 @@ fun LogsScreen(
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val lines by viewModel.displayedLogs.collectAsStateWithLifecycle()
     val httpEntries by viewModel.httpEntries.collectAsStateWithLifecycle()
+    val httpCapture by viewModel.httpCapture.collectAsStateWithLifecycle()
+    val activeTraffic by viewModel.activeTraffic.collectAsStateWithLifecycle()
     val stats by viewModel.logStats.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
@@ -125,12 +134,20 @@ fun LogsScreen(
     val listState = rememberLazyListState()
 
     var following by rememberSaveable { mutableStateOf(settings.autoScroll) }
+    var showTraffic by rememberSaveable { mutableStateOf(false) }
+    val trafficRunning = activeTraffic != null || httpCapture.running
     var confirmClear by remember { mutableStateOf(false) }
     var exportSnapshot by remember { mutableStateOf<List<LogLine>>(emptyList()) }
     var exportTarget by remember { mutableStateOf(LogTarget()) }
     var exportHttpSnapshot by remember { mutableStateOf<List<HttpEntry>>(emptyList()) }
     var exportHttpTarget by remember { mutableStateOf(LogTarget()) }
     var lastAutoScrollAt by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(trafficRunning, capture.isActive) {
+        // Traffic-only: open the traffic log automatically. When both are active, keep
+        // Service Log visible and let the user open Traffic with the button.
+        if (trafficRunning && !capture.isActive) showTraffic = true
+    }
 
     DisposableEffect(settings.keepScreenOn) {
         val previous = view.keepScreenOn
@@ -298,6 +315,9 @@ fun LogsScreen(
             onExport = ::exportLogs,
             onExportHttp = ::exportHttp,
             onShare = ::shareLogs,
+            trafficRunning = trafficRunning,
+            trafficCount = httpEntries.size,
+            onTraffic = { showTraffic = true },
             onFollow = { following = !following },
         )
         Spacer(Modifier.height(10.dp))
@@ -445,6 +465,20 @@ fun LogsScreen(
             },
         )
     }
+    if (showTraffic) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showTraffic = false },
+            sheetState = sheetState,
+        ) {
+            TrafficLogsPanel(
+                entries = httpEntries,
+                onClose = { showTraffic = false },
+                onExport = ::exportHttp,
+                onClear = viewModel::clearHttpEntries,
+            )
+        }
+    }
 }
 
 @Composable
@@ -554,6 +588,9 @@ private fun FilterControls(
     onExport: () -> Unit,
     onExportHttp: () -> Unit,
     onShare: () -> Unit,
+    trafficRunning: Boolean,
+    trafficCount: Int,
+    onTraffic: () -> Unit,
     onFollow: () -> Unit,
 ) {
     SkyCard(contentPadding = PaddingValues(12.dp)) {
@@ -648,6 +685,13 @@ private fun FilterControls(
                 label = "SkyHTTP.txt",
                 onClick = onExportHttp,
             )
+            if (trafficRunning) {
+                ToolButton(
+                    icon = Icons.Rounded.Visibility,
+                    label = "Traffic (${formatCount(trafficCount)})",
+                    onClick = onTraffic,
+                )
+            }
             ToolButton(
                 icon = Icons.Rounded.Share,
                 label = "Share",
@@ -659,6 +703,76 @@ private fun FilterControls(
                 tint = MaterialTheme.colorScheme.error,
                 onClick = onClear,
             )
+        }
+    }
+}
+
+@Composable
+private fun TrafficLogsPanel(
+    entries: List<HttpEntry>,
+    onClose: () -> Unit,
+    onExport: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.92f)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Traffic logs", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "${formatCount(entries.size)} connections · encrypted payload shown as [Cifrado]",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onClose) { Text("Service Log") }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onExport, enabled = entries.isNotEmpty()) {
+                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("SkyHTTP.txt")
+            }
+            TextButton(onClick = onClear, enabled = entries.isNotEmpty()) { Text("Clear") }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (entries.isEmpty()) {
+            Text(
+                "No connections captured yet. Keep Traffic Capture active and use the target app.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                items(entries, key = { it.id }) { entry ->
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = entry.exportBlock().trimEnd(),
+                                modifier = Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

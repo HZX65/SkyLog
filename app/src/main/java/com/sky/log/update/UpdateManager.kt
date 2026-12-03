@@ -13,10 +13,16 @@ import android.os.Build
 import android.os.Environment
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.sky.log.MainActivity
+import com.sky.log.BuildConfig
 import com.sky.log.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 object UpdateManager {
 
@@ -98,6 +104,82 @@ object UpdateManager {
         val url = info.apkUrl
             ?: return Result.failure(IllegalStateException("This release has no APK asset."))
         return downloadUrl(context, url, info.versionName)
+    }
+
+    /**
+     * Downloads directly into the app cache and launches the system installer. This is the
+     * in-app "download and install" path; the user must allow installs from SkyLog once.
+     */
+    suspend fun downloadAndInstall(context: Context, info: UpdateInfo): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val url = info.apkUrl
+                ?: return@withContext Result.failure(
+                    IllegalStateException("This release has no APK asset.")
+                )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                return@withContext Result.failure(
+                    IllegalStateException("INSTALL_PERMISSION_REQUIRED")
+                )
+            }
+            var connection: HttpURLConnection? = null
+            try {
+                val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+                directory.listFiles()?.forEach { it.delete() }
+                val safeVersion = info.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val file = File(directory, "SkyLog-$safeVersion.apk")
+                val partial = File(directory, "SkyLog-$safeVersion.apk.part")
+                connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 20_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "SkyLog-Android/${BuildConfig.VERSION_NAME}")
+                }
+                if (connection.responseCode !in 200..299) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Download HTTP ${connection.responseCode}")
+                    )
+                }
+                connection.inputStream.use { input ->
+                    FileOutputStream(partial).use { output ->
+                        input.copyTo(output, 64 * 1024)
+                    }
+                }
+                if (!partial.renameTo(file)) {
+                    partial.copyTo(file, overwrite = true)
+                    partial.delete()
+                }
+                val installed = install(context, file)
+                if (installed.isSuccess) Result.success(Unit) else installed
+            } catch (t: Throwable) {
+                Result.failure(t)
+            } finally {
+                connection?.disconnect()
+            }
+        }
+
+    fun install(context: Context, file: File): Result<Unit> {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                return Result.failure(IllegalStateException("INSTALL_PERMISSION_REQUIRED"))
+            }
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.files",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
     }
 
     fun downloadUrl(context: Context, url: String, version: String): Result<Long> {

@@ -1,8 +1,14 @@
 package com.sky.log.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -756,9 +762,70 @@ private fun UpdatesSection(
     onCheck: () -> Unit,
     onDownload: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var pendingDownload by remember { mutableStateOf(false) }
+    var pendingInstall by remember { mutableStateOf(false) }
     val info = state.info
     val available = info?.takeIf { UpdateRepository.isNewer(it) }
     val newer = available != null
+
+    val installLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (pendingInstall) {
+            pendingInstall = false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                context.packageManager.canRequestPackageInstalls()
+            ) {
+                onDownload()
+            }
+        }
+    }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        if (pendingDownload) {
+            pendingDownload = false
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                pendingInstall = true
+                installLauncher.launch(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}"),
+                    )
+                )
+            } else {
+                onDownload()
+            }
+        }
+    }
+
+    fun requestDownload() {
+        val needsNotification = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsNotification) {
+            pendingDownload = true
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            pendingInstall = true
+            installLauncher.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                )
+            )
+            return
+        }
+        onDownload()
+    }
+
     SkyCard {
         SectionHeader(
             title = "Updates",
@@ -776,6 +843,15 @@ private fun UpdatesSection(
             label = "Installed version",
             value = currentVersion,
         )
+        if (available != null) {
+            ThinDivider()
+            InfoRow(
+                icon = Icons.Rounded.Download,
+                label = "Available version",
+                value = available.versionName,
+                valueColor = statusWarnColor(),
+            )
+        }
         ThinDivider()
         SettingSwitch(
             icon = Icons.Rounded.Refresh,
@@ -830,16 +906,16 @@ private fun UpdatesSection(
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onCheck, enabled = !state.checking) {
+            OutlinedButton(onClick = onCheck, enabled = !state.checking && !state.downloading) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
                 Text("Check now")
             }
             if (available?.apkUrl != null) {
-                Button(onClick = onDownload) {
+                Button(onClick = ::requestDownload, enabled = !state.downloading) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Download APK")
+                    Text(if (state.downloading) "Downloading…" else "Download & install")
                 }
             }
         }
