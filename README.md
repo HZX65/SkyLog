@@ -216,8 +216,6 @@ For full plaintext HTTPS/HTTP3, use a MITM CA (not provided) or app instrumentat
 
 - No analytics, telemetry, crash reporting or remote logging.
 - The MCP Bearer token is generated locally and stored in app preferences.
-- The GitHub token is **not** embedded in the app; update checks use the unauthenticated
-  public Releases API.
 - Captured logs and traffic can contain credentials, tokens and personal data. Treat
   `SkyLog.txt` and `SkyHTTP.txt` as sensitive.
 - The release keystore and `keystore.properties` are intentionally excluded from git.
